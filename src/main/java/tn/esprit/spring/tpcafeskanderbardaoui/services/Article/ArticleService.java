@@ -20,7 +20,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
-
 @Slf4j
 @Service
 @Transactional
@@ -30,8 +29,6 @@ public class ArticleService implements IArticleService {
     private final ArticleRepository articleRepo;
     private final IArticleMapper articleMapper;
     private final PromotionRepository promotionRepository;
-
-
 
     // =============================
     //        CRUD METHODS
@@ -199,13 +196,10 @@ public class ArticleService implements IArticleService {
                 .collect(Collectors.toList());
     }
 
-
-
     @Override
     public ArticleResponse ajouterArticleEtPromotions(ArticleRequest request) {
         Article article = articleMapper.toEntity(request);
 
-        // ✅ Use lowercase 'promotionRepository' - the injected instance
         if (request.getPromotionIds() != null && !request.getPromotionIds().isEmpty()) {
             List<Promotion> promotions = promotionRepository.findAllById(request.getPromotionIds());
 
@@ -226,7 +220,6 @@ public class ArticleService implements IArticleService {
         return articleMapper.toResponse(savedArticle);
     }
 
-
     @Override
     public void affecterPromotionAArticle(long idArticle, long idPromo) {
         Promotion promotion = promotionRepository.findById(idPromo).get();
@@ -241,13 +234,12 @@ public class ArticleService implements IArticleService {
         Promotion promotion = promotionRepository.findById(idPromo).get();
         article.getPromotions().remove(promotion);
         articleRepo.save(article);
-
     }
+
     @Override
     public Article ajouterArticleEtPromotions(Article article) {
 
         if (article.getPromotions() != null && !article.getPromotions().isEmpty()) {
-            // Sauvegarder d'abord les promotions
             List<Promotion> savedPromotions = new ArrayList<>();
 
             for (Promotion promo : article.getPromotions()) {
@@ -255,14 +247,11 @@ public class ArticleService implements IArticleService {
                 savedPromotions.add(savedPromo);
             }
 
-            // Associer les promotions sauvegardées à l'article
             article.setPromotions(savedPromotions);
         }
 
-        // Sauvegarder l'article avec les promotions
         return articleRepo.save(article);
     }
-
 
     @Transactional
     @Override
@@ -273,9 +262,8 @@ public class ArticleService implements IArticleService {
 
         if (article.getPromotions() != null) {
             article.getPromotions().forEach(promo -> {
-                promo.getArticles().remove(article); // couper la relation
+                promo.getArticles().remove(article);
 
-                // si tu veux supprimer la promotion complètement :
                 if (promo.getArticles().isEmpty()) {
                     promotionRepository.delete(promo);
                 }
@@ -287,32 +275,40 @@ public class ArticleService implements IArticleService {
         articleRepo.delete(article);
     }
 
-    @Override
-    @Scheduled(cron = "0 0 0 1 * *") // 0h00, le 1er de chaque mois
-    public List<ArticleResponse> getArticlesWithPromotionThisMonth(int month, int year) {
-        // Si le scheduler appelle la méthode sans paramètres, on utilise le mois et l'année actuels
-        if (month == 0 || year == 0) {
-            LocalDate today = LocalDate.now();
-            month = today.getMonthValue();
-            year = today.getYear();
-        }
+    // =========================================================
+    // ✅ FIX: @Scheduled methods MUST be no-arg (no parameters)
+    // =========================================================
 
-        List<ArticleResponse> articles = articleRepo.findArticlesWithPromotionInCurrentMonth(month, year)
-                .stream()
-                .map(articleMapper::toResponse)
-                .collect(Collectors.toList());
+    /**
+     * Scheduler entrypoint: runs at 00:00 on the 1st day of each month.
+     * This method MUST have no args, otherwise Spring fails to start.
+     */
+    @Scheduled(cron = "0 0 0 1 * *") // 00:00, 1st day of every month
+    public void scheduledGetArticlesWithPromotionThisMonth() {
+        LocalDate today = LocalDate.now();
+        int month = today.getMonthValue();
+        int year = today.getYear();
 
-        // Log des articles
+        List<ArticleResponse> articles = getArticlesWithPromotionThisMonth(month, year);
+
+        // (Optional) keep logs here too
         if (articles.isEmpty()) {
             log.info("📦 Pas d'articles en promotion ce mois-ci.");
         } else {
             log.info("📦 Articles en promotion pour {}-{}:", month, year);
             articles.forEach(a -> log.info("- {} (Prix: {})", a.getNomArticle(), a.getPrixArticle()));
         }
-
-        return articles;
     }
 
-
-
+    /**
+     * Manual method (callable from controller/service/tests):
+     * NOT scheduled, accepts month/year.
+     */
+    @Override
+    public List<ArticleResponse> getArticlesWithPromotionThisMonth(int month, int year) {
+        return articleRepo.findArticlesWithPromotionInCurrentMonth(month, year)
+                .stream()
+                .map(articleMapper::toResponse)
+                .collect(Collectors.toList());
+    }
 }
